@@ -181,7 +181,7 @@ frames.append((frame(10, "verify it yourself", [
     ("no backend, no keys:", FG),
     ("", FG),
     ("Repo: github.com/airdropgodx24/reactive-stop-loss", GREEN),
-    ("Dashboard: dashboard/index.html in the repo", GREEN),
+    ("Dashboard: reactive-stop-loss-dashboard.netlify.app", GREEN),
     ("", FG),
     ("Adapter:  0xC6cB483B6d7b4D4D250c649E7dd25a09a47435dd", FG, 20),
     ("Reactive: 0xaaEC8C68f044Cc452311Ae35003598Df1907B89F", FG, 20),
@@ -189,6 +189,45 @@ frames.append((frame(10, "verify it yourself", [
     ("", FG),
     ("Testnet only. MIT.", DIM),
 ]), 11))
+
+frames.append((frame(11, "the live dashboard", [
+    ("reactive-stop-loss-dashboard.netlify.app", GREEN, 28),
+    ("", FG),
+    ("· Live Chainlink ETH/USD price, refreshing every 15s", FG),
+    ("· Both paths: threshold, trigger state, executions", FG),
+    ("· Last measured latency, straight from the executor", FG),
+    ("· The real-feed proof loop, linked to explorers", FG),
+    ("· All 10 measured runs, every hash clickable", FG),
+    ("", FG),
+    ("Vanilla JS over public RPC. No backend. No keys.", CYAN),
+    ("Open it now — it is reading the live contracts.", CYAN),
+]), 16))
+
+frames.append((frame(12, "reproduce it", [
+    ("$ git clone https://github.com/airdropgodx24/reactive-stop-loss", GREEN, 20),
+    ("$ cd reactive-stop-loss && forge test", GREEN),
+    ("11 passed; 0 failed", FG),
+    ("", FG),
+    ("$ cast call $EXECUTOR 'lastLatency()(uint256)'", GREEN),
+    ("1", FG),
+    ("", FG),
+    ("Deploy scripts, .env.example and the full run record", FG),
+    ("are in the repo (status.md, demo/).", FG),
+]), 16))
+
+frames.append((frame(13, "reactive stop-loss", [
+    ("", FG),
+    ("REACTIVE STOP-LOSS", GREEN, 54),
+    ("", FG),
+    ("The chain watches, so you do not have to.", FG, 30),
+    ("", FG),
+    ("Real prices. One-second reactions. Verified on-chain.", CYAN),
+    ("", FG),
+    ("github.com/airdropgodx24/reactive-stop-loss", FG),
+    ("reactive-stop-loss-dashboard.netlify.app", FG),
+    ("", FG),
+    ("Reactive Omni Buildathon — Every Second Counts", DIM),
+]), 13))
 
 total = sum(s for _, s in frames)
 print(f"frames: {len(frames)}, total duration: {total}s")
