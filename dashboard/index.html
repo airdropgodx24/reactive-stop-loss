@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reactive Stop-Loss — Live Dashboard</title>
+<style>
+  :root { --bg:#0d1117; --panel:#161b22; --border:#30363d; --fg:#c9d1d9; --dim:#8b949e;
+          --green:#3fb950; --cyan:#58a6ff; --yellow:#d29922; --red:#f85149; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg);
+         font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  header { padding:28px 24px 8px; max-width:1100px; margin:0 auto; }
+  h1 { margin:0 0 6px; font-size:30px; color:var(--green); }
+  .sub { color:var(--dim); font-size:14px; line-height:1.5; }
+  main { max-width:1100px; margin:0 auto; padding:16px 24px 40px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(320px,1fr)); gap:16px; }
+  .card { background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:18px; }
+  .card h2 { margin:0 0 4px; font-size:17px; color:var(--cyan); }
+  .card .tag { font-size:12px; color:var(--dim); margin-bottom:12px; }
+  .row { display:flex; justify-content:space-between; padding:6px 0; border-bottom:1px dashed #21262d; font-size:14px; }
+  .row:last-child { border-bottom:none; }
+  .k { color:var(--dim); }
+  .v { font-weight:600; text-align:right; }
+  .big { font-size:34px; color:var(--green); font-weight:700; }
+  .addr { font-size:11px; word-break:break-all; color:var(--dim); }
+  a { color:var(--cyan); text-decoration:none; }
+  a:hover { text-decoration:underline; }
+  table { width:100%; border-collapse:collapse; font-size:12.5px; margin-top:8px; }
+  th, td { text-align:left; padding:5px 6px; border-bottom:1px solid #21262d; }
+  th { color:var(--dim); font-weight:600; }
+  .hash { font-size:11px; }
+  .note { color:var(--dim); font-size:12.5px; line-height:1.55; margin-top:10px; }
+  .status-ok { color:var(--green); } .status-warn { color:var(--yellow); }
+  footer { max-width:1100px; margin:0 auto; padding:0 24px 30px; color:var(--dim); font-size:12.5px; line-height:1.6; }
+  #updated { color:var(--dim); font-size:12px; margin-top:6px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Reactive Stop-Loss</h1>
+  <div class="sub">A stop-loss that lives on-chain. A reactive contract on <b>Reactive Lasna</b> watches a price
+  source on <b>Base Sepolia</b> and fires a callback back to Base Sepolia the moment the price crosses the
+  threshold. No bot, no keeper, no polling. This page reads the deployed contracts live via public RPC —
+  no backend, no keys. Testnet only.</div>
+  <div id="updated">loading…</div>
+</header>
+<main>
+  <div class="grid">
+    <div class="card">
+      <h2>Real price — Chainlink ETH/USD</h2>
+      <div class="tag">Base Sepolia feed 0x4aDC…fc7cb1 · via ChainlinkPriceAdapter</div>
+      <div class="row"><span class="k">ETH / USD (live feed)</span><span class="v big" id="eth-price">—</span></div>
+      <div class="row"><span class="k">Feed updated</span><span class="v" id="eth-updated">—</span></div>
+      <div class="row"><span class="k">Last poked price</span><span class="v" id="adapter-price">—</span></div>
+      <div class="row"><span class="k">Pokes relayed</span><span class="v" id="adapter-pokes">—</span></div>
+      <div class="note">Anyone can call <code>poke()</code> on the adapter to relay the live Chainlink
+      answer on-chain as a <code>PriceUpdated</code> event — the same event the reactive contract subscribes to.</div>
+    </div>
+
+    <div class="card">
+      <h2>Real-feed stop-loss</h2>
+      <div class="tag">ChainlinkPriceAdapter → StopLossReactive #2 (Lasna) → StopLossExecutor #2</div>
+      <div class="row"><span class="k">Threshold</span><span class="v" id="rf-threshold">—</span></div>
+      <div class="row"><span class="k">Triggered (latched)</span><span class="v" id="rf-triggered">—</span></div>
+      <div class="row"><span class="k">Trigger count</span><span class="v" id="rf-triggers">—</span></div>
+      <div class="row"><span class="k">Executions</span><span class="v" id="rf-executions">—</span></div>
+      <div class="row"><span class="k">Last executed price</span><span class="v" id="rf-exec-price">—</span></div>
+      <div class="row"><span class="k">Last full-loop latency</span><span class="v" id="rf-latency">—</span></div>
+      <div class="note">Threshold $1,600 was set above the live price (~$1,524), so the first poke fired
+      the full loop on the real feed. Full proof below.</div>
+    </div>
+
+    <div class="card">
+      <h2>Controlled demo path</h2>
+      <div class="tag">MockPriceOracle → StopLossReactive #1 (Lasna) → StopLossExecutor #1</div>
+      <div class="row"><span class="k">Mock price</span><span class="v" id="mk-price">—</span></div>
+      <div class="row"><span class="k">Threshold</span><span class="v" id="mk-threshold">—</span></div>
+      <div class="row"><span class="k">Triggered (latched)</span><span class="v" id="mk-triggered">—</span></div>
+      <div class="row"><span class="k">Trigger count</span><span class="v" id="mk-triggers">—</span></div>
+      <div class="row"><span class="k">Executions</span><span class="v" id="mk-executions">—</span></div>
+      <div class="row"><span class="k">Last executed price</span><span class="v" id="mk-exec-price">—</span></div>
+      <div class="row"><span class="k">Last full-loop latency</span><span class="v" id="mk-latency">—</span></div>
+      <div class="note">The mock oracle lets us cross the $90 threshold on cue for repeatable latency
+      measurement. Same contracts, same code path as the real feed.</div>
+    </div>
+
+    <div class="card">
+      <h2>Contracts</h2>
+      <div class="tag">All testnet · verify on the explorers</div>
+      <div class="row"><span class="k">ChainlinkPriceAdapter</span><span class="v addr"><a href="https://sepolia.basescan.org/address/0xC6cB483B6d7b4D4D250c649E7dd25a09a47435dd" target="_blank" rel="noopener">0xC6cB483B6d7b4D4D250c649E7dd25a09a47435dd</a></span></div>
+      <div class="row"><span class="k">StopLossReactive #2 (real)</span><span class="v addr"><a href="https://lasna.reactscan.net/search?q=0xaaEC8C68f044Cc452311Ae35003598Df1907B89F" target="_blank" rel="noopener">0xaaEC8C68f044Cc452311Ae35003598Df1907B89F</a></span></div>
+      <div class="row"><span class="k">StopLossExecutor #2 (real)</span><span class="v addr"><a href="https://sepolia.basescan.org/address/0xF845cEfb2E615C4Ee8F0fCAb6B9bAFA0A86CAbd2" target="_blank" rel="noopener">0xF845cEfb2E615C4Ee8F0fCAb6B9bAFA0A86CAbd2</a></span></div>
+      <div class="row"><span class="k">MockPriceOracle</span><span class="v addr"><a href="https://sepolia.basescan.org/address/0x57F4Caf39edb5238806B0dA35eD798c953F83Bcf" target="_blank" rel="noopener">0x57F4Caf39edb5238806B0dA35eD798c953F83Bcf</a></span></div>
+      <div class="row"><span class="k">StopLossReactive #1 (mock)</span><span class="v addr"><a href="https://lasna.reactscan.net/search?q=0x57F4Caf39edb5238806B0dA35eD798c953F83Bcf" target="_blank" rel="noopener">0x57F4Caf39edb5238806B0dA35eD798c953F83Bcf</a></span></div>
+      <div class="row"><span class="k">StopLossExecutor #1 (mock)</span><span class="v addr"><a href="https://sepolia.basescan.org/address/0xe152003D081E41382C89b72a0a84457891b8E554" target="_blank" rel="noopener">0xe152003D081E41382C89b72a0a84457891b8E554</a></span></div>
+      <div class="row"><span class="k">Chainlink ETH/USD feed</span><span class="v addr"><a href="https://sepolia.basescan.org/address/0x4aDC67696bA383F43DD60A9e78F2C97Fbbfc7cb1" target="_blank" rel="noopener">0x4aDC67696bA383F43DD60A9e78F2C97Fbbfc7cb1</a></span></div>
+    </div>
+  </div>
+
+  <div class="card" style="margin-top:16px">
+    <h2>Real-feed loop — proof transactions</h2>
+    <div class="tag">Live Chainlink price $1,523.63 crossed the $1,600 threshold · full loop in 1 second</div>
+    <table>
+      <tr><th>Leg</th><th>Chain</th><th>Transaction</th><th>Block</th></tr>
+      <tr><td>1 · poke() — PriceUpdated + RealPriceRead</td><td>Base Sepolia</td>
+          <td class="hash"><a href="https://sepolia.basescan.org/tx/0x15cf0380f81306b7ff43a122aaf9e94e478d734c5778569632e2a91bb40ed3fa" target="_blank" rel="noopener">0x15cf0380…ed3fa</a></td><td>66875812</td></tr>
+      <tr><td>2 · react() — StopLossTriggered</td><td>Lasna</td>
+          <td class="hash"><a href="https://lasna.reactscan.net/search?q=0xf677cb5f40b3b25a38d89afd63b985c6f2c2b442ec2a5db2debd6d2f02cdb522" target="_blank" rel="noopener">0xf677cb5f…db522</a></td><td>9850486</td></tr>
+      <tr><td>3 · executeStopLoss — StopLossExecuted</td><td>Base Sepolia</td>
+          <td class="hash"><a href="https://sepolia.basescan.org/tx/0xe7cf37a1375bcf7b4edba8be1f7d9832c63a36cd76c9cb811341ccc058187863" target="_blank" rel="noopener">0xe7cf37a1…87863</a></td><td>66875820</td></tr>
+    </table>
+  </div>
+
+  <div class="card" style="margin-top:16px">
+    <h2>Latency — 10 measured runs (mock path)</h2>
+    <div class="tag">Origin event → reactive tx → callback tx, measured on-chain by the executor</div>
+    <div class="row"><span class="k">Median</span><span class="v" id="lat-median">1 s (mean 1.1 s)</span></div>
+    <div class="row"><span class="k">Min / Max</span><span class="v" id="lat-minmax">1 s / 2 s</span></div>
+    <table id="lat-table">
+      <tr><th>Run</th><th>Origin tx (Base Sepolia)</th><th>Reactive tx (Lasna)</th><th>Callback tx (Base Sepolia)</th><th>Latency</th></tr>
+      <tr><td>1</td><td class="hash"><a href="https://sepolia.basescan.org/tx/0xd7fb5f28c504dbd718241fe54ca8716c502703796923a85cecb8f9c3b616d68f" target="_blank" rel="noopener">0xd7fb5f28…6d68f</a></td><td class="hash"><a href="https://lasna.reactscan.net/search?q=0x2af9cb4979a3c72fa8be9b7de266710caa5af6be3e43f1164be85699e91a79bd" target="_blank" rel="noopener">0x2af9cb49…a79bd</a></td><td class="hash"><a href="https://sepolia.basescan.org/tx/0x3f5ac41bdf30bbb7df00ff05b9301ec794672505d35cbcc8f27d3b5c6dfee694" target="_blank" rel="noopener">0x3f5ac41b…ee694</a></td><td>1 s</td></tr>
+      <tr><td>2</td><td class="hash"><a href="https://sepolia.basescan.org/tx/0x22e750e79d37ba28307b8ab2457cdd5939c3e291f7ce378e007718bcbee0595f" target="_blank" rel="noopener">0x22e750e7…0595f</a></td><td class="hash"><a href="https://lasna.reactscan.net/search?q=0x61e585eca071a48dde958997fb9e3902fddd014d63f78faed40d5b7eeb2f3c8f" target="_blank" rel="noopener">0x61e585ec…f3c8f</a></td><td class="hash"><a href="https://sepolia.basescan.org/tx/0xce9517d29df25549f53f0e590755a9248df05bac50458cef9d90c1a889923875" target="_blank" rel="noopener">0xce9517d2…23875</a></td><td>1 s</td></tr>
+      <tr><td>3</td><td class="hash"><a href="https://sepolia.basescan.org/tx/0xf07f3a3b0223acdb4c0ec7b05d04dea869870831c95f02999615e835a706b892" target="_blank" rel="noopener">0xf07f3a3b…6b892</a></td><td class="hash"><a href="https://lasna.reactscan.net/search?q=0xf2fa610533bffcfa9462d397a27a3cbcf215b7e89a1eeaecb4b4dd3ad528757a" target="_blank" rel="noopener">0xf2fa6105…8757a</a></td><td class="hash"><a href="https://sepolia.basescan.org/tx/0xe391d56d9fd99a5d02c49e560da311dd40b64367a62d031034c2c0db636fe023" target="_blank" rel="noopener">0xe391d56d…fe023</a></td><td>1 s</td></tr>
+      <tr><td>4</td><td class="hash"><a href="https://sepolia.basescan.org/tx/0x885767d40c782863d105edb5d7fd7fa14298312e019c3739b07557c2dd64a78d" target="_blank" rel="noopener">0x885767d4…4a78d</a></td><td class="hash"><a href="https://lasna.reactscan.net/search?q=0x0ed8da8c06470ae8b8653ba828dfe82c70704f78a6bd8e37895e7dd9b8141bdb" target="_blank" rel="noopener">0x0ed8da8c…41bdb</a></td><td class="hash"><a href="https://sepolia.basescan.org/tx/0xc75c5ab2e55d03f0752dfde5aca7102c96d17326b3bfff0ba1262cc4b879653b" target="_blank" rel="noopener">0xc75c5ab2…9653b</a></td><td>2 s</td></tr>
+      <tr><td>5</td><td class="hash"><a href="https://sepolia.basescan.org/tx/0x0914fadae178d28b8ce8b11c7555d0b40f43fd5a01554ea77c505056958e524b" target="_blank" rel="noopener">0x0914fada…e524b</a></td><td class="hash"><a href="https://lasna.reactscan.net/search?q=0x1e14b1a102ad11bfddb8fcfd2af262452e3793024ad6957b485b671fa3b37474" target="_blank" rel="noopener">0x1e14b1a1…37474</a></td><td class="hash"><a href="https://sepolia.basescan.org/tx/0xd64bc1a1e71d388713835f14f6a195e964f18994dbf2c1de8932639fbe572e63" target="_blank" rel="noopener">0xd64bc1a1…72e63</a></td><td>1 s</td></tr>
+      <tr><td>6</td><td class="hash"><a href="https://sepolia.basescan.org/tx/0x93ff3c07922eee587098a7a67d9507d7d36f876dabbb45ff68a8937a8799d439" target="_blank" rel="noopener">0x93ff3c07…9d439</a></td><td class="hash"><a href="https://lasna.reactscan.net/search?q=0x323d38a6fd84a69690d1e91165d5c3bb99baf9450bfb1e45b62d77093e2150cc" target="_blank" rel="noopener">0x323d38a6…150cc</a></td><td class="hash"><a href="https://sepolia.basescan.org/tx/0x79f014d1df7c937423278131858028c5fc8ddb02171b4626137fd42bd3c917c6" target="_blank" rel="noopener">0x79f014d1…917c6</a></td><td>1 s</td></tr>
+      <tr><td>7</td><td class="hash"><a href="https://sepolia.basescan.org/tx/0x4bdc3f3defa88d53b69b3567cdbd8810d10f7b5e3fc0effb514c0c57f20db4b5" target="_blank" rel="noopener">0x4bdc3f3d…db4b5</a></td><td class="hash"><a href="https://lasna.reactscan.net/search?q=0xdb13c589ab94b8184604add5b770d605c38460c4d0f02bb518e08683bffc2f6e" target="_blank" rel="noopener">0xdb13c589…c2f6e</a></td><td class="hash"><a href="https://sepolia.basescan.org/tx/0xca2df24df232f53392e18486a209facaacf40cd4f36f56defaf5c359db216a2b" target="_blank" rel="noopener">0xca2df24d…16a2b</a></td><td>1 s</td></tr>
+      <tr><td>8</td><td class="hash"><a href="https://sepolia.basescan.org/tx/0x750ff4d060eb3862c192fe32021dc6ba85eef9f69b18eb5766e7d8a4ba230842" target="_blank" rel="noopener">0x750ff4d0…30842</a></td><td class="hash"><a href="https://lasna.reactscan.net/search?q=0xbe307e2b32cfe35dc83cb98ac32f26bc05710930255dabf37705d3f2f879df20" target="_blank" rel="noopener">0xbe307e2b…9df20</a></td><td class="hash"><a href="https://sepolia.basescan.org/tx/0xcc829a9ed352396574f5d7d4bcda5d47e4b1e99b0000913939b7d2c25f548171" target="_blank" rel="noopener">0xcc829a9e…48171</a></td><td>1 s</td></tr>
+      <tr><td>9</td><td class="hash"><a href="https://sepolia.basescan.org/tx/0xf372b65f8ae118c8f79785d6290ac90c6e528dab9ff9010980bd8c9dfd3edba5" target="_blank" rel="noopener">0xf372b65f…edba5</a></td><td class="hash"><a href="https://lasna.reactscan.net/search?q=0xfcd7a785915aabb93044669e43c0c4f258c667a66e8550ef530f5c183bcc68b1" target="_blank" rel="noopener">0xfcd7a785…c68b1</a></td><td class="hash"><a href="https://sepolia.basescan.org/tx/0x90539d62262c98fdbdaaf588b3f6a1f2386af051a1c66ac2ffcebb83c4445930" target="_blank" rel="noopener">0x90539d62…45930</a></td><td>1 s</td></tr>
+      <tr><td>10</td><td class="hash"><a href="https://sepolia.basescan.org/tx/0xf13d09a39c04ce4d31ffa597325373b9c3e48cc2d11f9f6a2cb88d7483625d9a" target="_blank" rel="noopener">0xf13d09a3…25d9a</a></td><td class="hash"><a href="https://lasna.reactscan.net/search?q=0xde64216106da372b3f6f079a1ad5571033fdbfccef2564b6c45ac68d7ab03f1f" target="_blank" rel="noopener">0xde642161…03f1f</a></td><td class="hash"><a href="https://sepolia.basescan.org/tx/0x9a8bd2a5bef1e9864869b3d82be5a043acb7de30e35266f7233bec8250fa2bad" target="_blank" rel="noopener">0x9a8bd2a5…a2bad</a></td><td>1 s</td></tr>
+      
+      
+    </table>
+    <div class="note">Latency is <code>executedAt − originTimestamp</code> as stored by the executor — the
+    origin event's own timestamp carried through the loop, not a stopwatch.</div>
+  </div>
+</main>
+<footer>
+  Repo: <a href="https://github.com/airdropgodx24/reactive-stop-loss" target="_blank" rel="noopener">github.com/airdropgodx24/reactive-stop-loss</a> ·
+  Built for the Reactive Omni Buildathon (Every Second Counts) · MIT · Testnet only — no real funds.
+  Data refreshes every 15 seconds from public RPCs (sepolia.base.org, lasna-rpc.rnk.dev).
+</footer>
+
+<script>
+const RPC = { base: "https://sepolia.base.org", lasna: "https://lasna-rpc.rnk.dev/" };
+const A = {
+  feed:     "0x4aDC67696bA383F43DD60A9e78F2C97Fbbfc7cb1",
+  adapter:  "0xC6cB483B6d7b4D4D250c649E7dd25a09a47435dd",
+  oracle:   "0x57F4Caf39edb5238806B0dA35eD798c953F83Bcf",
+  reactive1:"0x57F4Caf39edb5238806B0dA35eD798c953F83Bcf",
+  executor1:"0xe152003D081E41382C89b72a0a84457891b8E554",
+  reactive2:"0xaaEC8C68f044Cc452311Ae35003598Df1907B89F",
+  executor2:"0xF845cEfb2E615C4Ee8F0fCAb6B9bAFA0A86CAbd2",
+};
+const SEL = {
+  latestRoundData: "0xfeaf968c", lastPrice: "0x053f14da", pokeCount: "0x4221b2c2",
+  price: "0xa035b1fe", threshold: "0x42cde4e8", triggered: "0x741c8907",
+  triggerCount: "0xb4bb5c00", executionCount: "0xa17ecef3", executedPrice: "0x7378034f",
+  lastLatency: "0x453e6afa",
+};
+let rpcId = 0;
+async function call(rpc, to, data) {
+  const r = await fetch(rpc, { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: ++rpcId, method: "eth_call",
+      params: [{ to, data }, "latest"] }) });
+  const j = await r.json();
+  if (j.error) throw new Error(j.error.message || "rpc error");
+  return j.result;
+}
+const word = (hex, i) => BigInt("0x" + hex.slice(2 + i * 64, 2 + (i + 1) * 64));
+const usd = (v) => "$" + (Number(v) / 1e8).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const when = (ts) => new Date(Number(ts) * 1000).toLocaleString();
+const set = (id, txt) => { document.getElementById(id).textContent = txt; };
+
+async function refresh() {
+  try {
+    const [round, adPrice, adPokes, mkPrice,
+           r1Thr, r1Trig, r1Cnt, e1Cnt, e1Price, e1Lat,
+           r2Thr, r2Trig, r2Cnt, e2Cnt, e2Price, e2Lat] = await Promise.all([
+      call(RPC.base, A.feed, SEL.latestRoundData),
+      call(RPC.base, A.adapter, SEL.lastPrice),
+      call(RPC.base, A.adapter, SEL.pokeCount),
+      call(RPC.base, A.oracle, SEL.price),
+      call(RPC.lasna, A.reactive1, SEL.threshold),
+      call(RPC.lasna, A.reactive1, SEL.triggered),
+      call(RPC.lasna, A.reactive1, SEL.triggerCount),
+      call(RPC.base, A.executor1, SEL.executionCount),
+      call(RPC.base, A.executor1, SEL.executedPrice),
+      call(RPC.base, A.executor1, SEL.lastLatency),
+      call(RPC.lasna, A.reactive2, SEL.threshold),
+      call(RPC.lasna, A.reactive2, SEL.triggered),
+      call(RPC.lasna, A.reactive2, SEL.triggerCount),
+      call(RPC.base, A.executor2, SEL.executionCount),
+      call(RPC.base, A.executor2, SEL.executedPrice),
+      call(RPC.base, A.executor2, SEL.lastLatency),
+    ]);
+    set("eth-price", usd(word(round, 1)));
+    set("eth-updated", when(word(round, 3)));
+    set("adapter-price", usd(word(adPrice, 0)));
+    set("adapter-pokes", String(word(adPokes, 0)));
+    set("mk-price", usd(word(mkPrice, 0)));
+    set("mk-threshold", usd(word(r1Thr, 0)));
+    set("mk-triggered", word(r1Trig, 0) === 1n ? "YES — latched" : "no — armed");
+    set("mk-triggers", String(word(r1Cnt, 0)));
+    set("mk-executions", String(word(e1Cnt, 0)));
+    set("mk-exec-price", usd(word(e1Price, 0)));
+    set("mk-latency", String(word(e1Lat, 0)) + " s");
+    set("rf-threshold", usd(word(r2Thr, 0)));
+    set("rf-triggered", word(r2Trig, 0) === 1n ? "YES — latched" : "no — armed");
+    set("rf-triggers", String(word(r2Cnt, 0)));
+    set("rf-executions", String(word(e2Cnt, 0)));
+    set("rf-exec-price", usd(word(e2Price, 0)));
+    set("rf-latency", String(word(e2Lat, 0)) + " s");
+    set("updated", "live · updated " + new Date().toLocaleTimeString());
+  } catch (e) {
+    set("updated", "RPC hiccup — retrying… (" + e.message + ")");
+  }
+}
+refresh();
+setInterval(refresh, 15000);
+</script>
+</body>
+</html>

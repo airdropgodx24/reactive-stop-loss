@@ -6,7 +6,9 @@ import {StopLossReactive} from "../src/StopLossReactive.sol";
 
 /// @notice Step 2 (Reactive Lasna): deploy the reactive stop-loss, funded
 ///         with lREACT so reactive transactions can be billed.
-/// Env: ORACLE (MockPriceOracle address on Base Sepolia), FUND_LREACT (wei, optional).
+/// Env: ORACLE (price source address on Base Sepolia — MockPriceOracle or
+///      ChainlinkPriceAdapter), FUND_LREACT (wei, optional),
+///      THRESHOLD (1e8 scale, optional, default $90.00).
 /// Run:
 ///   ORACLE=0x... forge script script/DeployReactive.s.sol --rpc-url lasna --broadcast --private-key $PRIVATE_KEY
 contract DeployReactive is Script {
@@ -15,6 +17,7 @@ contract DeployReactive is Script {
     function run() external {
         address oracle = vm.envAddress("ORACLE");
         uint256 fund = vm.envOr("FUND_LREACT", uint256(1 ether));
+        uint256 threshold = vm.envOr("THRESHOLD", uint256(90_00000000));
         uint256 topic0 = uint256(keccak256("PriceUpdated(uint256,uint256)"));
 
         vm.startBroadcast();
@@ -23,7 +26,7 @@ contract DeployReactive is Script {
             oracle,
             topic0,
             BASE_SEPOLIA,
-            90_00000000 // threshold $90.00
+            threshold
         );
         vm.stopBroadcast();
     }

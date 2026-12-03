@@ -1,0 +1,19 @@
+[2026-12-03 11:18:40 UTC] === Reactive Stop-Loss demo re-run ===
+[2026-12-03 11:18:40 UTC] Oracle (Base Sepolia):   0x57F4Caf39edb5238806B0dA35eD798c953F83Bcf
+[2026-12-03 11:18:40 UTC] Reactive (Lasna):        0x57F4Caf39edb5238806B0dA35eD798c953F83Bcf
+[2026-12-03 11:18:40 UTC] Executor (Base Sepolia): 0xe152003D081E41382C89b72a0a84457891b8E554
+[2026-12-03 11:18:40 UTC] --- state before ---
+[2026-12-03 11:18:53 UTC] price before: 8500000000 [8.5e9]
+[2026-12-03 11:18:53 UTC] triggered before: true
+[2026-12-03 11:18:53 UTC] executionCount before: 1
+[2026-12-03 11:18:53 UTC] --- step 1: reset() on StopLossReactive (Lasna) ---
+blockNumber          9850212
+status               1 (success)
+transactionHash      0x0925cc6091593c3c134a744d00225198144704146e35e33260d5e60ec41003a7
+[2026-12-03 11:18:58 UTC] reset tx: 0xec146daf917c465f94efb2584e00d102035f376e645549816bfb62749171d360
+[2026-12-03 11:19:01 UTC] triggered after reset: false
+[2026-12-03 11:19:01 UTC] --- step 2: setPrice(10000000000) = $100.00, above the $90 threshold (should NOT fire) ---
+blockNumber          66874383
+logs                 [{"address":"0x57f4caf39edb5238806b0da35ed798c953f83bcf","topics":["0x945c1c4e99aa89f648fbfe3df471b916f719e16d960fcec0737d4d56bd696838"],"data":"0x00000000000000000000000000000000000000000000000000000002540be400000000000000000000000000000000000000000000000000000000006b115029","blockHash":"0xaf776e847969d02946f64e5756d8c77ce51974ef23de48b458b476c47f8e3719","blockNumber":"0x3fc6c0f","blockTimestamp":"0x6b115029","transactionHash":"0xac93341714025aae77afe860a958961a8f1e6f348de328f9c66e12b9e2789283","transactionIndex":"0x4","logIndex":"0x8","removed":false,"blockTimestampMs":"0x1a23ba121b8"}]
+status               1 (success)
+transactionHash      0xac93341714025aae77afe860a958961a8f1e6f348de328f9c66e12b9e2789283

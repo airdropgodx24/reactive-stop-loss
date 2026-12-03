@@ -21,8 +21,8 @@ Base Sepolia (origin)            Reactive Lasna (5318007)         Base Sepolia (
 └──────────────────┘            └─────────────────────┘           └─────────────────────┘
 ```
 
-1. `MockPriceOracle` (Base Sepolia) emits `PriceUpdated(price, timestamp)`
-   on every price move.
+1. A price source (Base Sepolia) emits `PriceUpdated(price, timestamp)`
+   on every price move. Two sources ship with this build (see below).
 2. `StopLossReactive` (Lasna) subscribes to that event via the system
    contract (`0x8888…8888`). In `react()` it decodes the price; if it is at
    or below the user's threshold, it requests a callback with
@@ -32,12 +32,46 @@ Base Sepolia (origin)            Reactive Lasna (5318007)         Base Sepolia (
    `StopLossExecutor`, which verifies the call twice
    (`onlyServiceProvider` + `onlyCallbackSender`) and records the execution.
 
+### Two price sources, one downstream system
+
+- **Real feed — `ChainlinkPriceAdapter`** (Base Sepolia,
+  `0xC6cB483B6d7b4D4D250c649E7dd25a09a47435dd`): wraps the official Chainlink
+  ETH/USD feed on Base Sepolia
+  (`0x4aDC67696bA383F43DD60A9e78F2C97Fbbfc7cb1`, verified on-chain:
+  `description()` = "ETH / USD", 8 decimals). Anyone can call `poke()` to
+  relay the live answer on-chain as the same `PriceUpdated` event, with a
+  `RealPriceRead` provenance record (round id + feed timestamp). This path
+  runs against a second `StopLossReactive`/`StopLossExecutor` pair with a
+  $1,600 threshold; the first poke fired the full loop on the live price
+  ($1,523.63) in 1 second. Full hashes: `demo/real-feed/real-feed-proof.md`.
+- **Controlled demo trigger — `MockPriceOracle`** (Base Sepolia,
+  `0x57F4Caf39edb5238806B0dA35eD798c953F83Bcf`): the owner sets prices, so the
+  $90 threshold can be crossed on cue. This path exists for repeatable
+  measurement — real prices do not cross a threshold on demand. The
+  downstream contracts are byte-identical to the real-feed path; only the
+  price source differs.
+
+### Measured latency (10 runs, mock path)
+
+Full-loop latency is measured on-chain by the executor
+(`executedAt − originTimestamp`, both block timestamps carried through the
+loop — not a stopwatch). Ten consecutive runs, reset between runs:
+
+| Metric | Value |
+|---|---|
+| Median | **1 s** |
+| Mean | 1.1 s |
+| Min / Max | 1 s / 2 s |
+| Runs | 1, 1, 1, 2, 1, 1, 1, 1, 1, 1 (seconds) |
+
+Every run's origin, reactive, and callback tx hashes:
+`demo/latency-runs-full.csv`. The real-feed loop also landed in 1 s.
+
 **Latency is measurable on-chain:** the origin event carries its block
 timestamp through the whole loop, and the executor stores it next to its own
 block timestamp. `lastLatency()` returns the full-loop time in seconds
-(origin event → reactive tx → callback tx). With Lasna's ~1s blocks and
-Base Sepolia's 200ms blocks, the loop is built to land in single-digit
-seconds — the demo measures it from explorer timestamps.
+(origin event → reactive tx → callback tx). Measured over 10 consecutive
+runs: **median 1 s, mean 1.1 s, min 1 s, max 2 s** (see below).
 
 Safety properties:
 
@@ -52,9 +86,24 @@ Safety properties:
 
 | Contract | Chain | Role |
 |---|---|---|
-| `src/MockPriceOracle.sol` | Base Sepolia (84532) | Origin price source |
+| `src/ChainlinkPriceAdapter.sol` | Base Sepolia (84532) | Real-feed source: relays Chainlink ETH/USD as `PriceUpdated` |
+| `src/MockPriceOracle.sol` | Base Sepolia (84532) | Controlled demo price source |
 | `src/StopLossReactive.sol` | Reactive Lasna (5318007) | Subscription + threshold logic + callback request |
 | `src/StopLossExecutor.sol` | Base Sepolia (84532) | Authenticated callback recipient, records execution + latency |
+
+Deployed instances:
+
+| Instance | Address |
+|---|---|
+| ChainlinkPriceAdapter | `0xC6cB483B6d7b4D4D250c649E7dd25a09a47435dd` |
+| StopLossReactive #2 (real feed, $1,600) | `0xaaEC8C68f044Cc452311Ae35003598Df1907B89F` |
+| StopLossExecutor #2 (real feed) | `0xF845cEfb2E615C4Ee8F0fCAb6B9bAFA0A86CAbd2` |
+| MockPriceOracle | `0x57F4Caf39edb5238806B0dA35eD798c953F83Bcf` |
+| StopLossReactive #1 (mock, $90) | `0x57F4Caf39edb5238806B0dA35eD798c953F83Bcf` |
+| StopLossExecutor #1 (mock) | `0xe152003D081E41382C89b72a0a84457891b8E554` |
+
+A live dashboard (`dashboard/index.html`, static, no backend) reads all of
+the above via public RPC and links every proof transaction.
 
 Built on [reactive-lib-omni](https://github.com/Reactive-Network/reactive-lib-omni)
 (`AbstractReactive`, `AbstractCallback`), Solidity 0.8.29, Foundry.
@@ -65,11 +114,13 @@ Built on [reactive-lib-omni](https://github.com/Reactive-Network/reactive-lib-om
 forge test
 ```
 
-8 tests cover: subscription on deploy, no-fire above threshold, fire at/below
+11 tests cover: subscription on deploy, no-fire above threshold, fire at/below
 threshold with exact callback payload, latch + re-arm, `react()` caller
-rejection, and executor authentication (accept authentic, reject wrong
-sender, reject non-proxy caller). A mock system contract is etched at the
-canonical address for the reactive-side tests.
+rejection, executor authentication (accept authentic, reject wrong sender,
+reject non-proxy caller), and the adapter's real-price relay, invalid-answer
+rejection, and live read. A mock system contract is etched at the canonical
+address for the reactive-side tests; a mock aggregator stands in for
+Chainlink in the adapter tests.
 
 ## Deployment
 
@@ -81,11 +132,15 @@ lREACT arrives at the same address on Lasna.
 ```bash
 export PRIVATE_KEY=0x...   # testnet deployer
 
-# 1. Origin oracle (Base Sepolia)
+# 1a. Real-feed source (Base Sepolia): Chainlink ETH/USD adapter
+forge script script/DeployAdapter.s.sol --rpc-url base_sepolia --broadcast --private-key $PRIVATE_KEY
+
+# 1b. Or the controlled demo source (Base Sepolia): mock oracle
 forge script script/DeployOracle.s.sol --rpc-url base_sepolia --broadcast --private-key $PRIVATE_KEY
 
-# 2. Reactive contract (Lasna), funded with lREACT
-ORACLE=0x... forge script script/DeployReactive.s.sol --rpc-url lasna --broadcast --private-key $PRIVATE_KEY
+# 2. Reactive contract (Lasna), funded with lREACT. ORACLE = the price
+#    source from step 1 (adapter or mock); THRESHOLD in 1e8 scale.
+ORACLE=0x... THRESHOLD=160000000000 forge script script/DeployReactive.s.sol --rpc-url lasna --broadcast --private-key $PRIVATE_KEY
 
 # 3. Executor (Base Sepolia), funded with ETH for callback billing
 REACTIVE=0x... forge script script/DeployExecutor.s.sol --rpc-url base_sepolia --broadcast --private-key $PRIVATE_KEY
@@ -93,7 +148,10 @@ REACTIVE=0x... forge script script/DeployExecutor.s.sol --rpc-url base_sepolia -
 # 4. Wire the executor into the reactive contract
 cast send $REACTIVE "setExecutor(address)" $EXECUTOR --rpc-url lasna --private-key $PRIVATE_KEY
 
-# 5. Trigger: drop the price through the $90 threshold
+# 5a. Real path: relay the live Chainlink price (fires if <= threshold)
+cast send $ADAPTER "poke()" --rpc-url base_sepolia --private-key $PRIVATE_KEY
+
+# 5b. Mock path: drop the price through the $90 threshold
 cast send $ORACLE "setPrice(uint256)" 8500000000 --rpc-url base_sepolia --private-key $PRIVATE_KEY
 
 # 6. Read the result
@@ -105,11 +163,12 @@ the reactive contract must exist first.
 
 ## Submission checklist (DoraHacks)
 
-- [ ] Public repo link
-- [ ] Deployed addresses: oracle + executor (Base Sepolia), reactive (Lasna)
-- [ ] Tx hashes: origin `setPrice` → Lasna reactive tx → Base Sepolia callback tx
-- [ ] Demo video under 3 minutes
-- [ ] Latency numbers from explorer timestamps
+- [x] Public repo link
+- [x] Deployed addresses: adapter + oracle + executors (Base Sepolia), reactives (Lasna)
+- [x] Tx hashes: real-feed loop (poke → reactive → callback) + 10 measured mock loops
+- [x] Demo video under 3 minutes (`demo/reactive-stop-loss-demo.mp4`, 118 s)
+- [x] Latency numbers from on-chain timestamps (median 1 s over 10 runs)
+- [x] Live dashboard (`dashboard/index.html`)
 
 ## License
 
